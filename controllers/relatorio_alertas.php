@@ -25,7 +25,7 @@ function condicoesSensor(string $sensor): array
 {
     $limite = LIMITES_SENSORES[$sensor];
     $alto = $limite['maximo'] !== null ? sprintf('valor > %.4F', $limite['maximo']) : '0';
-    $baixo = $limite['minimo'] !== null ? sprintf('valor <= %.4F', $limite['minimo']) : '0';
+    $baixo = $limite['minimo'] !== null ? sprintf('valor < %.4F', $limite['minimo']) : '0';
     return [$alto, $baixo];
 }
 

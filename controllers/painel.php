@@ -122,6 +122,96 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualiz
     }
 }
 
+// ======================================================
+// ALTERAR SENHA (qualquer usuário logado, para a própria conta)
+// Mesmas regras do cadastro: 8+ caracteres, 1 maiúscula, 1 caractere especial;
+// a senha é guardada somente como hash (password_hash).
+// ======================================================
+$mensagemSenha = '';
+$tipoMensagemSenha = '';
+const SENHA_MAX_TENTATIVAS = 5;
+const SENHA_BLOQUEIO_SEGUNDOS = 15 * 60;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'alterar_senha') {
+    $abaAtiva = 'panel-senha';
+    $token = isset($_POST['token_configuracoes']) && is_string($_POST['token_configuracoes']) ? $_POST['token_configuracoes'] : '';
+    $senhaAtual = isset($_POST['senha_atual']) && is_string($_POST['senha_atual']) ? $_POST['senha_atual'] : '';
+    $novaSenha = isset($_POST['nova_senha']) && is_string($_POST['nova_senha']) ? $_POST['nova_senha'] : '';
+    $confirmarSenha = isset($_POST['confirmar_nova_senha']) && is_string($_POST['confirmar_nova_senha']) ? $_POST['confirmar_nova_senha'] : '';
+
+    // Limite de tentativas com a senha atual errada (por sessão).
+    $tentativas = $_SESSION['senha_tentativas'] ?? ['quantidade' => 0, 'desde' => time()];
+    if (time() - $tentativas['desde'] > SENHA_BLOQUEIO_SEGUNDOS) {
+        $tentativas = ['quantidade' => 0, 'desde' => time()];
+    }
+
+    $erroSenha = '';
+    if (!hash_equals($_SESSION['token_configuracoes'], $token)) {
+        $erroSenha = 'Sua sessão expirou. Atualize a página e tente novamente.';
+    } elseif ($tentativas['quantidade'] >= SENHA_MAX_TENTATIVAS) {
+        $minutos = (int) ceil((SENHA_BLOQUEIO_SEGUNDOS - (time() - $tentativas['desde'])) / 60);
+        $erroSenha = "Muitas tentativas com a senha atual incorreta. Tente novamente em {$minutos} minuto(s).";
+    } elseif ($senhaAtual === '' || $novaSenha === '' || $confirmarSenha === '') {
+        $erroSenha = 'Preencha todos os campos.';
+    } elseif ($novaSenha !== $confirmarSenha) {
+        $erroSenha = 'A nova senha e a confirmação não coincidem.';
+    } elseif (strlen($novaSenha) < 8) {
+        $erroSenha = 'A nova senha deve ter pelo menos 8 caracteres.';
+    } elseif (strlen($novaSenha) > 72) {
+        $erroSenha = 'A nova senha deve ter no máximo 72 caracteres.';
+    } elseif (!preg_match('/[A-Z]/', $novaSenha)) {
+        $erroSenha = 'A nova senha deve conter pelo menos uma letra maiúscula.';
+    } elseif (!preg_match('/[@#\$%\^&\*\(\)_\+\-=\[\]\{\};":\\\\|,.<>\/?!\'~`]/', $novaSenha)) {
+        $erroSenha = 'A nova senha deve conter pelo menos um caractere especial.';
+    } elseif ($novaSenha === $senhaAtual) {
+        $erroSenha = 'A nova senha deve ser diferente da senha atual.';
+    }
+
+    if ($erroSenha === '') {
+        try {
+            $stmtSenha = mysqli_prepare($con, 'SELECT senha FROM usuarios WHERE id_usuario = ? LIMIT 1');
+            mysqli_stmt_bind_param($stmtSenha, 'i', $idUsuario);
+            mysqli_stmt_execute($stmtSenha);
+            $linhaSenha = mysqli_fetch_assoc(mysqli_stmt_get_result($stmtSenha));
+            mysqli_stmt_close($stmtSenha);
+
+            if (!$linhaSenha || !password_verify($senhaAtual, (string) $linhaSenha['senha'])) {
+                $tentativas['quantidade']++;
+                $_SESSION['senha_tentativas'] = $tentativas;
+                $restantes = SENHA_MAX_TENTATIVAS - $tentativas['quantidade'];
+                $erroSenha = $restantes > 0
+                    ? "A senha atual está incorreta. Você ainda tem {$restantes} tentativa(s)."
+                    : 'A senha atual está incorreta. Alteração de senha bloqueada por 15 minutos.';
+            } else {
+                $novoHash = password_hash($novaSenha, PASSWORD_DEFAULT);
+                $stmtAtualizar = mysqli_prepare($con, 'UPDATE usuarios SET senha = ? WHERE id_usuario = ?');
+                mysqli_stmt_bind_param($stmtAtualizar, 'si', $novoHash, $idUsuario);
+                $salvou = mysqli_stmt_execute($stmtAtualizar);
+                mysqli_stmt_close($stmtAtualizar);
+
+                if ($salvou) {
+                    unset($_SESSION['senha_tentativas']);
+                    // Nova sessão e novo token após trocar a senha.
+                    session_regenerate_id(true);
+                    $_SESSION['token_configuracoes'] = bin2hex(random_bytes(32));
+                    $mensagemSenha = 'Senha alterada com sucesso.';
+                    $tipoMensagemSenha = 'sucesso';
+                } else {
+                    $erroSenha = 'Não foi possível alterar a senha agora. Tente novamente.';
+                }
+            }
+        } catch (Throwable $erro) {
+            error_log('Erro ao alterar senha do usuário ' . $idUsuario . ': ' . $erro->getMessage());
+            $erroSenha = 'Não foi possível alterar a senha agora. Tente novamente.';
+        }
+    }
+
+    if ($erroSenha !== '') {
+        $mensagemSenha = $erroSenha;
+        $tipoMensagemSenha = 'erro';
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_gerente' && $podeCriarSetores) {
     $nomeGerente = trim((string) ($_POST['nome_gerente'] ?? ''));
     $senhaGerente = (string) ($_POST['senha_gerente'] ?? '');
@@ -674,6 +764,11 @@ if (!in_array($pagina, $paginas, true)) {
                             tabindex="<?= $abaAtiva === 'panel-perfil' ? '0' : '-1' ?>">
                             Nome e foto de perfil
                         </button>
+                        <button class="optionsC3 <?= $abaAtiva === 'panel-senha' ? 'active' : '' ?>" id="tab-senha" type="button" role="tab"
+                            aria-selected="<?= $abaAtiva === 'panel-senha' ? 'true' : 'false' ?>" aria-controls="panel-senha" data-config-tab="panel-senha"
+                            tabindex="<?= $abaAtiva === 'panel-senha' ? '0' : '-1' ?>">
+                            Alterar senha
+                        </button>
                         <button class="optionsC2 <?= $abaAtiva === 'panel-setores' ? 'active' : '' ?>" id="tab-setores" type="button" role="tab"
                             aria-selected="<?= $abaAtiva === 'panel-setores' ? 'true' : 'false' ?>" aria-controls="panel-setores" data-config-tab="panel-setores"
                             tabindex="<?= $abaAtiva === 'panel-setores' ? '0' : '-1' ?>">
@@ -745,6 +840,30 @@ if (!in_array($pagina, $paginas, true)) {
                                     </div>
                                 </div>
                                 <button class="perfil-salvar" type="submit"><i class="bi bi-check-circle-fill"></i>Salvar alterações</button>
+                            </form>
+                        </section>
+                        <section class="config-panel" id="panel-senha" role="tabpanel"
+                            aria-labelledby="tab-senha" <?= $abaAtiva === 'panel-senha' ? '' : 'hidden' ?>>
+                            <h2>Alterar senha</h2>
+                            <?php if ($mensagemSenha !== ''): ?>
+                                <p class="perfil-mensagem <?= $tipoMensagemSenha === 'sucesso' ? 'sucesso' : 'erro' ?>" role="status">
+                                    <?= htmlspecialchars($mensagemSenha, ENT_QUOTES, 'UTF-8') ?>
+                                </p>
+                            <?php endif; ?>
+                            <p class="aparencia-descricao">
+                                A nova senha deve ter pelo menos 8 caracteres, uma letra maiúscula e um caractere especial (ex.: @, #, !).
+                            </p>
+                            <form class="perfil-form" method="post" autocomplete="off">
+                                <input type="hidden" name="acao" value="alterar_senha">
+                                <input type="hidden" name="token_configuracoes"
+                                    value="<?= htmlspecialchars($_SESSION['token_configuracoes'], ENT_QUOTES, 'UTF-8') ?>">
+                                <label for="senha-atual">Senha atual</label>
+                                <input id="senha-atual" name="senha_atual" type="password" required autocomplete="current-password">
+                                <label for="nova-senha">Nova senha</label>
+                                <input id="nova-senha" name="nova_senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+                                <label for="confirmar-nova-senha">Confirmar nova senha</label>
+                                <input id="confirmar-nova-senha" name="confirmar_nova_senha" type="password" required minlength="8" maxlength="72" autocomplete="new-password">
+                                <button class="perfil-salvar" type="submit"><i class="bi bi-shield-lock-fill"></i>Alterar senha</button>
                             </form>
                         </section>
                         <section class="config-panel" id="panel-aparencia" role="tabpanel"

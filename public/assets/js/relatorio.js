@@ -47,9 +47,9 @@ document.addEventListener("DOMContentLoaded", () => {
     function faixa(sensor) {
         const { minimo, maximo } = dados.limites[sensor];
         const u = unidade(sensor);
-        if (minimo !== null && maximo !== null) return `acima de ${numero(minimo, 0)} até ${numero(maximo, 0)} ${u}`;
+        if (minimo !== null && maximo !== null) return `de ${numero(minimo, 0)} a ${numero(maximo, 0)} ${u}`;
         if (maximo !== null) return `até ${numero(maximo, 0)} ${u}`;
-        return `acima de ${numero(minimo, 0)} ${u}`;
+        return `a partir de ${numero(minimo, 0)} ${u}`;
     }
 
     function situacao(texto) {

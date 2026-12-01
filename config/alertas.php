@@ -1,14 +1,18 @@
 <?php
 
 // As leituras próximas dos limites geram avisos instáveis; as que os excedem são críticas.
-// Valor <= 'minimo' é baixo; valor > 'maximo' é alto.
+// Valor < 'minimo' é baixo (crítico); valor > 'maximo' é alto (crítico).
+// Os próprios limites contam como normais.
+// 'margem_aviso': distância do limite em que já se avisa que está chegando perto
+// (se não for informada, usa 10% da faixa normal).
 // 'minimo' ou 'maximo' null significa sem limite naquele lado.
 const LIMITES_SENSORES = [
     'temperatura' => [
         'nome' => 'Temperatura',
         'unidade' => '°C',
-        'minimo' => 20.0, // 20°C ou menos = baixa
-        'maximo' => 36.0, // acima de 36°C = alta (ideal: 22 a 36°C)
+        'minimo' => 18.0, // abaixo de 18°C = crítico (baixa)
+        'maximo' => 25.0, // acima de 25°C = crítico (alta); normal: 18 a 25°C
+        'margem_aviso' => 1.0, // 18 a 19°C e 24 a 25°C = chegando perto do limite
         'alto' => 'alta',
         'baixo' => 'baixa',
         'estavel' => 'estável',
@@ -83,7 +87,9 @@ function classificarSensor(string $sensor, float $valor): array
     $amplitude = $limite['minimo'] !== null && $limite['maximo'] !== null
         ? $limite['maximo'] - $limite['minimo']
         : abs($limite['maximo'] ?? $limite['minimo'] ?? 0);
-    $faixaInstavel = $amplitude * 0.1;
+    $faixaInstavel = $limite['margem_aviso'] ?? $amplitude * 0.1;
+    $unidadeLimite = $limite['unidade'];
+    $casasLimite = $sensor === 'temperatura' ? 0 : $casas;
 
     if ($limite['maximo'] !== null && $valor > $limite['maximo']) {
         return [
@@ -94,7 +100,7 @@ function classificarSensor(string $sensor, float $valor): array
         ];
     }
 
-    if ($limite['minimo'] !== null && $valor <= $limite['minimo']) {
+    if ($limite['minimo'] !== null && $valor < $limite['minimo']) {
         return [
             'nivel' => 'critico',
             'texto' => "Crítico: {$nome} {$limite['baixo']}: {$valorFormatado}",
@@ -106,7 +112,7 @@ function classificarSensor(string $sensor, float $valor): array
     if ($limite['maximo'] !== null && $faixaInstavel > 0 && $valor >= $limite['maximo'] - $faixaInstavel) {
         return [
             'nivel' => 'instavel',
-            'texto' => "Instável: {$nome} próximo do limite superior: {$valorFormatado}",
+            'texto' => "Instável: {$nome} chegando perto do limite máximo (" . number_format($limite['maximo'], $casasLimite, ',', '.') . "{$unidadeLimite}): {$valorFormatado}",
             'classe' => 'janelinhaM',
             'excesso' => ($valor - ($limite['maximo'] - $faixaInstavel)) / max($faixaInstavel, 1),
         ];
@@ -115,7 +121,7 @@ function classificarSensor(string $sensor, float $valor): array
     if ($limite['minimo'] !== null && $faixaInstavel > 0 && $valor <= $limite['minimo'] + $faixaInstavel) {
         return [
             'nivel' => 'instavel',
-            'texto' => "Instável: {$nome} próximo do limite inferior: {$valorFormatado}",
+            'texto' => "Instável: {$nome} chegando perto do limite mínimo (" . number_format($limite['minimo'], $casasLimite, ',', '.') . "{$unidadeLimite}): {$valorFormatado}",
             'classe' => 'janelinhaM',
             'excesso' => (($limite['minimo'] + $faixaInstavel) - $valor) / max($faixaInstavel, 1),
         ];
@@ -297,7 +303,7 @@ function calcularDistribuicaoSensor(string $sensor, array $historico): array
     foreach ($historico as $leitura) {
         $valor = (float) $leitura['valor'];
         if ($limite['maximo'] !== null && $valor > $limite['maximo']) $distribuicao['alto']++;
-        elseif ($limite['minimo'] !== null && $valor <= $limite['minimo']) $distribuicao['baixo']++;
+        elseif ($limite['minimo'] !== null && $valor < $limite['minimo']) $distribuicao['baixo']++;
         else $distribuicao['estavel']++;
     }
     return $distribuicao;
