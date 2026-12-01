@@ -9,9 +9,9 @@
 
 A chave é usada somente pelo servidor e não é enviada ao navegador. Também é possível definir `GEMINI_API_KEY`, `GEMINI_MODEL` e `GEMINI_FALLBACK_MODEL` como variáveis de ambiente do PHP. Se o modelo principal retornar erro 429 ou 503, o endpoint tenta o modelo alternativo.
 
-As respostas são exibidas após o Gemini concluir a geração, não em streaming. O endpoint não registra o conteúdo das conversas.
+As respostas chegam em fluxo (streamGenerateContent): o texto aparece na tela conforme o Gemini gera. O endpoint não registra o conteúdo das conversas.
 
-O endpoint consulta somente as tabelas `ruido`, `temperatura`, `qualidade_ar`, `dispositivos` e `setores`, nunca `usuarios`, e retorna no máximo cinco registros por tabela. A consulta SQL é definida no endpoint; o chatbot não pode enviar SQL arbitrário.
+O endpoint só consulta o banco quando a pergunta fala de sensores, setores ou alertas: envia a leitura mais recente de cada sensor por setor (com a situação calculada pelos limites de config/alertas.php) e os últimos alertas. Usa a mesma conexão do site (config/conexao.php) e nunca lê senhas. Se o banco estiver fora do ar, a Beea responde sem os dados.
 
 Os arquivos legados `server.js`, `index.html` e `style.css` foram preservados porque têm alterações locais não commitadas. O painel PHP não os utiliza; a interface atual está em `controllers/painel.php` e `public/assets/css/styleP.css`.
 

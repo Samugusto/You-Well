@@ -109,6 +109,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualiz
 
         if (mysqli_stmt_execute($stmt_atualizar)) {
             $_SESSION['nome'] = $nome;
+            // Mantém o nome do responsável gravado nos setores igual ao novo nome.
+            try {
+                sincronizarNomeGerenteSetores($con, $idUsuario, $nome);
+            } catch (Throwable $erro) {
+                error_log('Erro ao atualizar nome do gerente nos setores: ' . $erro->getMessage());
+            }
             $mensagemPerfil = 'Perfil atualizado com sucesso.';
             $tipoMensagemPerfil = 'sucesso';
         } else {
@@ -317,6 +323,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'excluir
     }
 }
 
+// ======================================================
+// EDITAR SETOR / RENOMEAR E EXCLUIR GERENTE (somente admin)
+// ======================================================
+$acaoAdmin = $_SERVER['REQUEST_METHOD'] === 'POST' ? (string) ($_POST['acao'] ?? '') : '';
+if (in_array($acaoAdmin, ['editar_setor', 'renomear_gerente', 'excluir_gerente'], true)) {
+    $abaAtiva = 'panel-setores';
+    $tokenAdmin = isset($_POST['token_configuracoes']) && is_string($_POST['token_configuracoes']) ? $_POST['token_configuracoes'] : '';
+    $erroAdmin = '';
+    if (!$podeCriarSetores) {
+        $erroAdmin = 'Somente administradores podem fazer esta alteração.';
+    } elseif (!hash_equals($_SESSION['token_configuracoes'], $tokenAdmin)) {
+        $erroAdmin = 'Sua sessão expirou. Atualize a página e tente novamente.';
+    } elseif ($erroTabelaSetores) {
+        $erroAdmin = 'Não foi possível salvar agora. Tente novamente.';
+    }
+
+    if ($acaoAdmin === 'editar_setor') {
+        if ($erroAdmin === '') {
+            $nomeEditado = isset($_POST['nome_setor']) && is_string($_POST['nome_setor']) ? trim($_POST['nome_setor']) : '';
+            $resultadoEdicao = $nomeEditado === '' || strlen($nomeEditado) > 255
+                ? 'nome_invalido'
+                : editarSetor($con, (int) ($_POST['id_setor'] ?? 0), $nomeEditado, (int) ($_POST['id_gerente'] ?? 0));
+            $mensagensEdicao = [
+                'atualizado' => 'Setor atualizado com sucesso.',
+                'nome_invalido' => 'Informe um nome válido com até 255 caracteres.',
+                'nao_encontrado' => 'Setor não encontrado.',
+                'gerente_invalido' => 'Selecione um gerente válido.',
+                'duplicado' => 'Este gerente já possui um setor com esse nome.',
+            ];
+            $mensagemSetor = $mensagensEdicao[$resultadoEdicao] ?? 'Não foi possível atualizar o setor. Tente novamente.';
+            $tipoMensagemSetor = $resultadoEdicao === 'atualizado' ? 'sucesso' : 'erro';
+        } else {
+            $mensagemSetor = $erroAdmin;
+            $tipoMensagemSetor = 'erro';
+        }
+    } else {
+        if ($erroAdmin === '') {
+            $idGerenteAlvo = (int) ($_POST['id_gerente'] ?? 0);
+            if ($acaoAdmin === 'renomear_gerente') {
+                $resultadoGerente = renomearGerente($con, $idGerenteAlvo, (string) ($_POST['nome_gerente'] ?? ''));
+                $mensagensGerente = [
+                    'atualizado' => 'Nome do gerente atualizado (também nos setores dele).',
+                    'nao_encontrado' => 'Gerente não encontrado.',
+                    'nome_em_uso' => 'Este nome já está sendo usado por outra conta.',
+                ];
+                $sucessoGerente = $resultadoGerente === 'atualizado';
+            } else {
+                $resultadoGerente = excluirGerente($con, $idGerenteAlvo);
+                $mensagensGerente = [
+                    'excluido' => 'Gerente excluído com sucesso.',
+                    'nao_encontrado' => 'Gerente não encontrado.',
+                    'possui_setores' => 'Este gerente ainda é responsável por setores. Troque o gerente desses setores antes de excluí-lo.',
+                ];
+                $sucessoGerente = $resultadoGerente === 'excluido';
+            }
+            $mensagemGerente = $mensagensGerente[$resultadoGerente] ?? 'Não foi possível concluir a alteração. Tente novamente.';
+            $tipoMensagemGerente = $sucessoGerente ? 'sucesso' : 'erro';
+        } else {
+            $mensagemGerente = $erroAdmin;
+            $tipoMensagemGerente = 'erro';
+        }
+    }
+}
+
 $sql_usuario = "SELECT nome, foto_perfil FROM usuarios WHERE id_usuario = ?";
 $stmt_usuario = mysqli_prepare($con, $sql_usuario);
 mysqli_stmt_bind_param($stmt_usuario, "i", $idUsuario);
@@ -331,8 +401,7 @@ try {
     if ($podeCriarSetores) {
         $resultadoSetores = mysqli_query($con, "SELECT id_setor, nome FROM setores ORDER BY nome");
         while ($resultadoSetores && ($setorDisponivel = mysqli_fetch_assoc($resultadoSetores))) $setoresDisponiveis[] = $setorDisponivel;
-        $resultadoGerentes = mysqli_query($con, "SELECT id_usuario, nome FROM usuarios WHERE papel = 'gerente' ORDER BY nome");
-        while ($resultadoGerentes && ($gerente = mysqli_fetch_assoc($resultadoGerentes))) $gerentes[] = $gerente;
+        $gerentes = listarGerentesComSetores($con);
     }
     $setores = $erroTabelaSetores ? [] : ($podeCriarSetores ? listarTodosSetores($con) : listarSetores($con, $idUsuario));
     $setores = anexarUltimasMedicoes($con, $setores);
@@ -422,7 +491,7 @@ if (!in_array($pagina, $paginas, true)) {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;600&display=swap" rel="stylesheet">
     <link href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/img/sem-titulo.png" rel="icon">
-    <link href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/css/styleP.css?v=20261126-alerts" rel="stylesheet">
+    <link href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/css/styleP.css?v=20261201-setores" rel="stylesheet">
     <link rel="stylesheet" href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/css/loader.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -919,6 +988,10 @@ if (!in_array($pagina, $paginas, true)) {
                                                         <span class="card-setor-nome"><?= htmlspecialchars($setor['nome'], ENT_QUOTES, 'UTF-8') ?><small>Responsável: <?= htmlspecialchars($setor['responsavel'] ?? $setor['gerente'], ENT_QUOTES, 'UTF-8') ?></small></span>
                                                     </div>
                                                     <?php if ($podeCriarSetores): ?>
+                                                    <button type="button" class="btn-excluir-setor btn-editar-setor" data-editar-setor="editar-setor-<?= (int) $setor['id_setor'] ?>" aria-expanded="false" aria-controls="editar-setor-<?= (int) $setor['id_setor'] ?>" title="Editar <?= htmlspecialchars($setor['nome'], ENT_QUOTES, 'UTF-8') ?>">
+                                                        <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                                                        <span>Editar</span>
+                                                    </button>
                                                     <form method="post" class="form-excluir-setor" onsubmit="return confirm('Deseja realmente excluir o setor &quot;<?= htmlspecialchars($setor['nome'], ENT_QUOTES, 'UTF-8') ?>&quot;? Todas as leituras associadas a ele serão apagadas permanentemente.');">
                                                         <input type="hidden" name="acao" value="excluir_setor">
                                                         <input type="hidden" name="id_setor" value="<?= (int) $setor['id_setor'] ?>">
@@ -926,6 +999,23 @@ if (!in_array($pagina, $paginas, true)) {
                                                             <i class="bi bi-trash3-fill" aria-hidden="true"></i>
                                                             <span>Excluir</span>
                                                         </button>
+                                                    </form>
+                                                    <form method="post" class="setor-form form-editar-setor" id="editar-setor-<?= (int) $setor['id_setor'] ?>" hidden>
+                                                        <input type="hidden" name="acao" value="editar_setor">
+                                                        <input type="hidden" name="token_configuracoes" value="<?= htmlspecialchars($_SESSION['token_configuracoes'], ENT_QUOTES, 'UTF-8') ?>">
+                                                        <input type="hidden" name="id_setor" value="<?= (int) $setor['id_setor'] ?>">
+                                                        <label for="nome-setor-<?= (int) $setor['id_setor'] ?>">Nome do setor</label>
+                                                        <input id="nome-setor-<?= (int) $setor['id_setor'] ?>" name="nome_setor" type="text" maxlength="255" value="<?= htmlspecialchars($setor['nome'], ENT_QUOTES, 'UTF-8') ?>" required>
+                                                        <label for="gerente-setor-<?= (int) $setor['id_setor'] ?>">Gerente responsável</label>
+                                                        <select id="gerente-setor-<?= (int) $setor['id_setor'] ?>" name="id_gerente" required>
+                                                            <?php if (!in_array((int) ($setor['id_usuario'] ?? 0), array_map('intval', array_column($gerentes, 'id_usuario')), true)): ?>
+                                                                <option value="" selected disabled>Selecione um gerente</option>
+                                                            <?php endif; ?>
+                                                            <?php foreach ($gerentes as $gerente): ?>
+                                                                <option value="<?= (int) $gerente['id_usuario'] ?>" <?= (int) $gerente['id_usuario'] === (int) ($setor['id_usuario'] ?? 0) ? 'selected' : '' ?>><?= (int) $gerente['id_usuario'] ?> - <?= htmlspecialchars($gerente['nome'], ENT_QUOTES, 'UTF-8') ?></option>
+                                                            <?php endforeach; ?>
+                                                        </select>
+                                                        <button type="submit" class="perfil-salvar2">Salvar alterações</button>
                                                     </form>
                                                     <?php endif; ?>
                                                 </div>
@@ -943,9 +1033,59 @@ if (!in_array($pagina, $paginas, true)) {
                                     <div class="divisor-config-setores"></div>
 
                                     <!-- Formulário para criar novo setor -->
+                                    <div class="bloco-setores-existentes">
+                                        <h3 class="subtitulo-painel-setores">
+                                            <i class="bi bi-people-fill" aria-hidden="true"></i> Gerentes Cadastrados (<?= count($gerentes) ?>)
+                                        </h3>
+                                        <?php if ($mensagemGerente !== ''): ?><p class="perfil-mensagem <?= $tipoMensagemGerente === 'sucesso' ? 'sucesso' : 'erro' ?>" role="status"><?= htmlspecialchars($mensagemGerente, ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
+                                        <?php if (!empty($gerentes)): ?>
+                                            <div class="lista-setores-config">
+                                                <?php foreach ($gerentes as $gerente): ?>
+                                                    <?php $idG = (int) $gerente['id_usuario']; $temSetores = (int) $gerente['total_setores'] > 0; ?>
+                                                    <div class="card-setor-item">
+                                                        <div class="card-setor-info">
+                                                            <span class="card-setor-badge"><i class="bi bi-person-fill"></i></span>
+                                                            <span class="card-setor-nome"><?= $idG ?> - <?= htmlspecialchars($gerente['nome'], ENT_QUOTES, 'UTF-8') ?><small>Setores: <?= $temSetores ? htmlspecialchars((string) $gerente['setores'], ENT_QUOTES, 'UTF-8') : 'nenhum' ?></small></span>
+                                                        </div>
+                                                        <button type="button" class="btn-excluir-setor btn-editar-setor" data-editar-setor="editar-gerente-<?= $idG ?>" aria-expanded="false" aria-controls="editar-gerente-<?= $idG ?>">
+                                                            <i class="bi bi-pencil-square" aria-hidden="true"></i>
+                                                            <span>Editar</span>
+                                                        </button>
+                                                        <form method="post" class="form-excluir-setor"
+                                                            data-bloqueado="<?= $temSetores ? '1' : '0' ?>"
+                                                            data-confirmar="<?= htmlspecialchars('Deseja realmente excluir o gerente "' . $gerente['nome'] . '"? A conta será apagada permanentemente.', ENT_QUOTES, 'UTF-8') ?>"
+                                                            onsubmit="if (this.dataset.bloqueado === '1') { alert('Este gerente ainda é responsável por setores. Troque o gerente desses setores antes de excluí-lo.'); return false; } return confirm(this.dataset.confirmar);">
+                                                            <input type="hidden" name="acao" value="excluir_gerente">
+                                                            <input type="hidden" name="token_configuracoes" value="<?= htmlspecialchars($_SESSION['token_configuracoes'], ENT_QUOTES, 'UTF-8') ?>">
+                                                            <input type="hidden" name="id_gerente" value="<?= $idG ?>">
+                                                            <button type="submit" class="btn-excluir-setor" title="Excluir <?= htmlspecialchars($gerente['nome'], ENT_QUOTES, 'UTF-8') ?>">
+                                                                <i class="bi bi-trash3-fill" aria-hidden="true"></i>
+                                                                <span>Excluir</span>
+                                                            </button>
+                                                        </form>
+                                                        <form method="post" class="setor-form form-editar-setor" id="editar-gerente-<?= $idG ?>" hidden>
+                                                            <input type="hidden" name="acao" value="renomear_gerente">
+                                                            <input type="hidden" name="token_configuracoes" value="<?= htmlspecialchars($_SESSION['token_configuracoes'], ENT_QUOTES, 'UTF-8') ?>">
+                                                            <input type="hidden" name="id_gerente" value="<?= $idG ?>">
+                                                            <label for="nome-gerente-<?= $idG ?>">Nome do gerente</label>
+                                                            <input id="nome-gerente-<?= $idG ?>" name="nome_gerente" type="text" maxlength="255" value="<?= htmlspecialchars($gerente['nome'], ENT_QUOTES, 'UTF-8') ?>" required>
+                                                            <button type="submit" class="perfil-salvar2">Salvar nome</button>
+                                                        </form>
+                                                    </div>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="alerta-sem-setores">
+                                                <i class="bi bi-info-circle-fill" aria-hidden="true"></i>
+                                                <span>Nenhum gerente cadastrado ainda.</span>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+
+                                    <div class="divisor-config-setores"></div>
+
                                     <div class="bloco-novo-setor">
                                         <h3 class="subtitulo-painel-setores"><i class="bi bi-person-plus-fill"></i> Cadastrar gerente</h3>
-                                        <?php if ($mensagemGerente !== ''): ?><p class="perfil-mensagem <?= $tipoMensagemGerente === 'sucesso' ? 'sucesso' : 'erro' ?>"><?= htmlspecialchars($mensagemGerente, ENT_QUOTES, 'UTF-8') ?></p><?php endif; ?>
                                         <form class="setor-form" method="post"><input type="hidden" name="acao" value="criar_gerente"><label for="nome-gerente">Nome do gerente</label><input id="nome-gerente" name="nome_gerente" type="text" maxlength="255" required><label for="senha-gerente">Senha</label><input id="senha-gerente" name="senha_gerente" type="password" minlength="8" required><label for="setor-gerente">Setor do gerente</label><select id="setor-gerente" name="setor_gerente">
                                                 <option value="">Nenhum setor por enquanto</option><?php foreach ($setoresDisponiveis as $setorDisponivel): ?><option value="<?= (int) $setorDisponivel['id_setor'] ?>" <?= $setorGerenteFormulario === (string) $setorDisponivel['id_setor'] ? 'selected' : '' ?>><?= htmlspecialchars($setorDisponivel['nome'], ENT_QUOTES, 'UTF-8') ?></option><?php endforeach; ?>
                                             </select><button type="submit" class="perfil-salvar2">Criar conta do gerente</button></form>
@@ -1066,7 +1206,7 @@ if (!in_array($pagina, $paginas, true)) {
                 sendButton.disabled = true;
 
                 try {
-                    const payload = [...history.slice(-18), { role: 'user', text }];
+                    const payload = [...history.slice(-10), { role: 'user', text }];
                     const response = await fetch(chatEndpoint, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json', 'Accept': 'application/x-ndjson' },
@@ -1097,8 +1237,8 @@ if (!in_array($pagina, $paginas, true)) {
                                 if (eventData.error) throw new Error(eventData.error);
                                 if (typeof eventData.text === 'string') {
                                     reply += eventData.text;
-                                    if (!replyElement) replyElement = addBotStream();
-                                    replyElement.textContent = reply;
+                                    if (!replyElement) { typing.classList.add('is-hidden'); replyElement = addBotStream(); }
+                                    replyElement.innerHTML = formatMessage(reply);
                                     scrollBottom();
                                 }
                             }
@@ -1139,6 +1279,18 @@ if (!in_array($pagina, $paginas, true)) {
             campoIdGerente.addEventListener('input', atualizarNomeGerente);
             atualizarNomeGerente();
         }
+
+        // Botões "Editar" de setores e gerentes: abrem/fecham o formulário do card.
+        document.querySelectorAll('[data-editar-setor]').forEach((botao) => {
+            const formulario = document.getElementById(botao.dataset.editarSetor);
+            if (!formulario) return;
+            botao.addEventListener('click', () => {
+                const abrir = formulario.hidden;
+                formulario.hidden = !abrir;
+                botao.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+                if (abrir) formulario.querySelector('input[type="text"], select')?.focus();
+            });
+        });
     </script>
     <script>
         (() => {

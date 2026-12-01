@@ -1756,6 +1756,31 @@ body[data-theme="dark"] .tema-opcao input:checked+span {
     transform: translateY(0);
 }
 
+/* Botão "Editar" (mesmo formato do Excluir, nas cores do site) */
+.btn-editar-setor {
+    border-color: var(--cor-borda);
+    background: var(--cor-fundo);
+    color: var(--cor-hover);
+}
+
+.btn-editar-setor:hover,
+.btn-editar-setor[aria-expanded="true"] {
+    background-color: var(--cor-hover-botao);
+    border-color: var(--cor-hover-botao);
+    color: #ffffff;
+    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12);
+}
+
+.form-editar-setor {
+    flex: 1 1 100%;
+    max-width: none;
+    margin-top: 0;
+}
+
+.form-editar-setor[hidden] {
+    display: none;
+}
+
 .alerta-sem-setores {
     display: flex;
     align-items: center;
@@ -2191,6 +2216,19 @@ body[data-theme="dark"] .btn-excluir-setor {
     background: #381a1d;
     border-color: #592027;
     color: #ff9da8;
+}
+
+body[data-theme="dark"] .btn-editar-setor {
+    background: #14382c;
+    border-color: #1f5743;
+    color: #2ee6ad;
+}
+
+body[data-theme="dark"] .btn-editar-setor:hover,
+body[data-theme="dark"] .btn-editar-setor[aria-expanded="true"] {
+    background: #1e9672;
+    border-color: #1e9672;
+    color: #ffffff;
 }
 
 body[data-theme="dark"] .btn-excluir-setor:hover {
