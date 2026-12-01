@@ -86,9 +86,9 @@ if (!is_array($localConfig)) {
 }
 
 $apiKey = getenv('GEMINI_API_KEY') ?: ($localConfig['api_key'] ?? '');
-$model = getenv('GEMINI_MODEL') ?: ($localConfig['model'] ?? 'gemini-3.6-flash');
+$model = getenv('GEMINI_MODEL') ?: ($localConfig['model'] ?? 'gemini-3.5-flash-lite');
 $fallbackModel = getenv('GEMINI_FALLBACK_MODEL')
-    ?: ($localConfig['fallback_model'] ?? 'gemini-3.5-flash-lite');
+    ?: ($localConfig['fallback_model'] ?? 'gemini-3.6-flash');
 
 if (!is_string($apiKey) || trim($apiKey) === '') {
     responder(503, ['error' => 'Sabe quando a gente acorda meio desorientada? Foi o que aconteceu aqui no meu jardim. Preciso só de um minutinho para reorganizar minhas ideias!']);
@@ -286,6 +286,7 @@ foreach ($modelsToTry as $index => $selectedModel) {
     ]);
 
     $ok = curl_exec($ch);
+    $curlErrno = curl_errno($ch);
     $curlFailure = curl_error($ch);
     curl_close($ch);
 
@@ -300,7 +301,11 @@ foreach ($modelsToTry as $index => $selectedModel) {
     }
 
     if ($ok === false && $geminiStatus === 0) {
-        error_log('Falha na conexão com a API Gemini: ' . $curlFailure);
+        error_log('Falha na conexão com a API Gemini (cURL ' . $curlErrno . '): ' . $curlFailure);
+        if ($curlErrno === CURLE_OPERATION_TIMEDOUT) {
+            responder(504, ['error' => 'O Gemini demorou demais para iniciar a resposta. Tente novamente.']);
+            exit;
+        }
         responder(503, ['error' => 'Não foi possível conectar à API Gemini. Verifique a conexão com a internet do servidor.']);
         exit;
     }

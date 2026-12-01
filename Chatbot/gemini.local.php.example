@@ -1,0 +1,6 @@
+<?php
+return [
+    'api_key' => '',
+    'model' => 'gemini-3.5-flash-lite',
+    'fallback_model' => 'gemini-3.6-flash'
+];
