@@ -535,7 +535,7 @@ if (!in_array($pagina, $paginas, true)) {
             <li><a href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/dashboard/configuracoes/?sem_loader=1" class="underline-desliza <?= $pagina === 'configuracoes' ? 'active' : '' ?>"><i class="bi bi-gear-fill"></i>Configurações</a></li>
 
             <?php if ($_SESSION['papel'] === 'admin'): ?>
-                <li><a href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/dashboard/chatbot/?sem_loader=1" class="underline-desliza <?= $pagina === 'chatbot' ? 'active' : '' ?>"><i class="bi bi-chat-dots-fill"></i>Beea IA</a></li>
+                <li><a href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/dashboard/chatbot/?sem_loader=1" class="underline-desliza <?= $pagina === 'chatbot' ? 'active' : '' ?>"><i class="bi bi-chat-dots-fill"></i>Beea</a></li>
             <?php endif; ?>
         </ul>
     </nav>
