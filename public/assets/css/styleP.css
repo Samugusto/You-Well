@@ -137,9 +137,11 @@ body {
 .notificacoes-popup {
     position: absolute;
     top: calc(100% + 10px);
-    right: 16px;
+    right: 12px;
     z-index: 30;
-    width: min(360px, calc(100vw - 24px));
+    /* 100% = largura do cabeçalho (não passa por baixo do menu lateral no celular) */
+    width: min(360px, calc(100% - 24px));
+    box-sizing: border-box;
     max-height: min(70vh, 480px);
     overflow-y: auto;
     padding: 14px;
@@ -212,6 +214,43 @@ body {
 
 .notificacao-instavel > .bi {
     color: #a66a00;
+}
+
+/* Mesmas cores da página de alertas (janelinhaA / janelinhaM) */
+.notificacao-item.notificacao-critica,
+.notificacao-item.notificacao-critica:hover,
+.notificacao-item.notificacao-critica:focus-visible {
+    border-left: 6px solid var(--cor-alerta);
+    background-color: var(--cor-alertafundo);
+}
+
+.notificacao-item.notificacao-critica:hover,
+.notificacao-item.notificacao-critica:focus-visible {
+    border-color: var(--cor-alerta);
+}
+
+.notificacao-item.notificacao-instavel,
+.notificacao-item.notificacao-instavel:hover,
+.notificacao-item.notificacao-instavel:focus-visible {
+    border-left: 6px solid var(--cor-mid);
+    background-color: var(--cor-midfundo);
+}
+
+.notificacao-item.notificacao-instavel:hover,
+.notificacao-item.notificacao-instavel:focus-visible {
+    border-color: var(--cor-mid);
+}
+
+.notificacao-critica .notificacao-conteudo strong {
+    color: var(--cor-alerta);
+}
+
+.notificacao-instavel .notificacao-conteudo strong {
+    color: var(--cor-mid);
+}
+
+.notificacao-conteudo > span {
+    color: var(--cor-textosInfo);
 }
 
 .notificacao-conteudo {
@@ -601,8 +640,8 @@ body.menu-recolhido #header {
 }
 
 .alerta-horario {
-    margin: 4px 0 0;
-    font-size: 13px;
+    margin: 6px 0 0;
+    font-size: 15px;
     color: var(--cor-textosInfo);
 }
 
