@@ -229,11 +229,56 @@ function registrarAlertas(mysqli $con, array $setores): void
 // Lista os alertas guardados. $idsSetores = null lista de todos os setores
 // (admin); um array limita aos setores informados (gerente).
 // Ordem: críticos primeiro, depois os que mais passaram do limite, depois os mais novos.
+// Registra os alertas de uma leitura recebida pela API do ESP32, no momento em
+// que ela chega (assim nenhuma leitura fora da faixa fica sem alerta, mesmo que
+// ninguém esteja com o painel aberto). $medicoes = ['temperatura' => valor, ...].
+// Também atualiza alertas_controle, para o painel não registrar a mesma leitura de novo.
+function registrarAlertasLeitura(mysqli $con, int $idSetor, array $medicoes, string $dataMedicao): void
+{
+    if ($idSetor <= 0) return;
+    garantirTabelasAlertas($con);
+
+    mysqli_begin_transaction($con);
+    try {
+        $stmtControle = mysqli_prepare($con, 'INSERT INTO alertas_controle (id_setor, sensor, ultima_medicao) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE ultima_medicao = GREATEST(ultima_medicao, VALUES(ultima_medicao))');
+        $stmtAlerta = mysqli_prepare($con, 'INSERT INTO alertas (id_setor, sensor, nivel, texto, classe, excesso, data_medicao) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        if (!$stmtControle || !$stmtAlerta) throw new RuntimeException('Não foi possível preparar o registro dos alertas.');
+
+        $houveAlerta = false;
+        foreach ($medicoes as $sensor => $valor) {
+            if (!array_key_exists($sensor, LIMITES_SENSORES) || !is_numeric($valor)) continue;
+
+            mysqli_stmt_bind_param($stmtControle, 'iss', $idSetor, $sensor, $dataMedicao);
+            mysqli_stmt_execute($stmtControle);
+
+            $classificacao = classificarSensor($sensor, (float) $valor);
+            if ($classificacao['nivel'] === 'estavel') continue;
+
+            $excesso = (float) $classificacao['excesso'];
+            mysqli_stmt_bind_param($stmtAlerta, 'issssds', $idSetor, $sensor, $classificacao['nivel'], $classificacao['texto'], $classificacao['classe'], $excesso, $dataMedicao);
+            mysqli_stmt_execute($stmtAlerta);
+            $houveAlerta = true;
+        }
+        mysqli_stmt_close($stmtControle);
+        mysqli_stmt_close($stmtAlerta);
+
+        if ($houveAlerta) {
+            // Mantém apenas os LIMITE_ALERTAS mais recentes; apaga os mais velhos.
+            mysqli_query($con, 'DELETE FROM alertas WHERE id_alerta NOT IN (SELECT id_alerta FROM (SELECT id_alerta FROM alertas ORDER BY id_alerta DESC LIMIT ' . (int) LIMITE_ALERTAS . ') AS recentes)');
+        }
+
+        mysqli_commit($con);
+    } catch (Throwable $erro) {
+        mysqli_rollback($con);
+        throw $erro;
+    }
+}
+
 function listarAlertas(mysqli $con, ?array $idsSetores = null): array
 {
     garantirTabelasAlertas($con);
 
-    $sql = "SELECT a.id_alerta, a.id_setor, s.nome AS setor, a.sensor, a.nivel, a.texto, a.classe, a.excesso, a.data_medicao FROM alertas a INNER JOIN setores s ON s.id_setor = a.id_setor WHERE a.nivel IN ('critico', 'instavel')";
+    $sql = "SELECT a.id_alerta, a.id_setor, s.nome AS setor, a.sensor, a.nivel, a.texto, a.classe, a.excesso, a.data_medicao, a.criado_em FROM alertas a INNER JOIN setores s ON s.id_setor = a.id_setor WHERE a.nivel IN ('critico', 'instavel')";
     if ($idsSetores !== null) {
         $idsSetores = array_values(array_filter(array_map('intval', $idsSetores), fn ($id) => $id > 0));
         if (!$idsSetores) return [];
@@ -244,12 +289,10 @@ function listarAlertas(mysqli $con, ?array $idsSetores = null): array
     $alertas = [];
     while ($resultado && ($linha = mysqli_fetch_assoc($resultado))) $alertas[] = $linha;
 
+    // Ordem: pelo horário em que o alerta foi gerado, do mais novo para o mais velho.
     usort($alertas, function ($a, $b) {
-        $prioridade = ['critico' => 0, 'instavel' => 1];
-        $porNivel = ($prioridade[$a['nivel']] ?? 2) <=> ($prioridade[$b['nivel']] ?? 2);
-        if ($porNivel !== 0) return $porNivel;
-        $porExcesso = (float) $b['excesso'] <=> (float) $a['excesso'];
-        return $porExcesso !== 0 ? $porExcesso : (int) $b['id_alerta'] <=> (int) $a['id_alerta'];
+        $porHorario = strcmp((string) $b['criado_em'], (string) $a['criado_em']);
+        return $porHorario !== 0 ? $porHorario : (int) $b['id_alerta'] <=> (int) $a['id_alerta'];
     });
 
     return $alertas;

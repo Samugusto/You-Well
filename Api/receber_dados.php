@@ -52,6 +52,7 @@ if ($temperatura < -100 || $temperatura > 150 || $qualidadeAr < 0 || $qualidadeA
 }
 
 require_once __DIR__ . '/../config/conexao.php';
+require_once __DIR__ . '/../config/alertas.php';
 
 try {
     $con = conectar();
@@ -85,15 +86,16 @@ try {
         'qualidade_ar' => $qualidadeAr,
     ];
 
-    // Todas as leituras do envio usam o mesmo horário; grava as três ou nenhuma.
+    // Todas as leituras do envio usam o mesmo horário (relógio do MySQL); grava as três ou nenhuma.
+    $dataHora = (string) mysqli_fetch_row(mysqli_query($con, 'SELECT NOW()'))[0];
     mysqli_begin_transaction($con);
     try {
         foreach ($medicoes as $tabela => $valor) {
-            $stmt = mysqli_prepare($con, "INSERT INTO `{$tabela}` (id_setor, valor, data_hora) VALUES (?, ?, NOW())");
+            $stmt = mysqli_prepare($con, "INSERT INTO `{$tabela}` (id_setor, valor, data_hora) VALUES (?, ?, ?)");
             if (!$stmt) {
                 throw new RuntimeException("Falha ao preparar o armazenamento em {$tabela}.");
             }
-            mysqli_stmt_bind_param($stmt, 'id', $idSetor, $valor);
+            mysqli_stmt_bind_param($stmt, 'ids', $idSetor, $valor, $dataHora);
             if (!mysqli_stmt_execute($stmt)) {
                 mysqli_stmt_close($stmt);
                 throw new RuntimeException("Falha ao armazenar medição em {$tabela}.");
@@ -104,6 +106,14 @@ try {
     } catch (Throwable $erroInsercao) {
         mysqli_rollback($con);
         throw $erroInsercao;
+    }
+
+    // Gera o alerta na hora em que a leitura chega. Se falhar, a leitura
+    // continua salva (o painel ainda pode registrar o alerta depois).
+    try {
+        registrarAlertasLeitura($con, $idSetor, $medicoes, $dataHora);
+    } catch (Throwable $erroAlerta) {
+        error_log('Falha ao registrar alertas da medição: ' . $erroAlerta->getMessage());
     }
     mysqli_close($con);
     responderApi(201, ['success' => true, 'mensagem' => 'Medição recebida.']);

@@ -491,7 +491,7 @@ if (!in_array($pagina, $paginas, true)) {
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.13.1/font/bootstrap-icons.min.css">
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;600&display=swap" rel="stylesheet">
     <link href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/img/sem-titulo.png" rel="icon">
-    <link href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/css/styleP.css?v=20261201-setores" rel="stylesheet">
+    <link href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/css/styleP.css?v=20261202-alertas" rel="stylesheet">
     <link rel="stylesheet" href="<?= htmlspecialchars($basePath, ENT_QUOTES, 'UTF-8') ?>/public/assets/css/loader.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -810,6 +810,10 @@ if (!in_array($pagina, $paginas, true)) {
                         <div class="alerta-conteudo">
                             <h1><?= htmlspecialchars($alerta['setor'], ENT_QUOTES, 'UTF-8') ?></h1>
                             <h1 class="deta"><?= htmlspecialchars($alerta['texto'], ENT_QUOTES, 'UTF-8') ?></h1>
+                            <?php $horarioAlerta = strtotime((string) ($alerta['criado_em'] ?? '')); ?>
+                            <?php if ($horarioAlerta): ?>
+                                <p class="alerta-horario"><i class="bi bi-clock" aria-hidden="true"></i> Gerado em <?= date('d/m/Y', $horarioAlerta) ?> às <?= date('H:i:s', $horarioAlerta) ?></p>
+                            <?php endif; ?>
                         </div>
                     </div>
                 <?php endforeach; ?>

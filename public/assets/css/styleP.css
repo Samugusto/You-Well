@@ -600,6 +600,12 @@ body.menu-recolhido #header {
     min-width: 0;
 }
 
+.alerta-horario {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--cor-textosInfo);
+}
+
 .colunaG {
     display: grid;
 }
