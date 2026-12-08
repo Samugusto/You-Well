@@ -1,7 +1,7 @@
 <div align="center">
   <img src="https://youwell.netlify.app/img/Sem%20t%C3%ADtulo.png" height="120px">
   <h1>YouWell</h1>
-  <h3>Sub-empresa da <a href="https://devsbee.com.br/">DataBee</a> </h3>
+  <h3>Startup da <a href="https://devsbee.com.br/">DataBee</a> </h3>
 </div>
 
   <h1>Sobre a Youwell</h1>
